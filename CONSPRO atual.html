@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CONSPRO — Consulta de Produtos</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#17202a;background:#f4f6f8}
+*{box-sizing:border-box}body{margin:0}.wrap{max-width:1100px;margin:auto;padding:24px}
+header,.card{background:#fff;border:1px solid #e1e5e9;border-radius:16px;padding:20px;margin-bottom:18px}
+h1{margin:0 0 6px;font-size:26px}h2{margin-top:0;font-size:20px}p{margin:0;color:#66727e}
+input{padding:12px;border:1px solid #cbd2d9;border-radius:10px;font-size:15px;min-width:0;width:100%}
+button{border:0;border-radius:10px;padding:11px 15px;font-weight:650;cursor:pointer;background:#1f2937;color:#fff}
+button:disabled{opacity:.55;cursor:not-allowed}.secondary{background:#eef1f4;color:#26313b}.danger{background:#b42318}.primary{background:#2563eb}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.search{margin-top:18px}.form{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:10px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.stats{color:#66727e;font-size:14px;margin-bottom:10px}
+.table-wrap{overflow:auto;border:1px solid #e1e5e9;border-radius:12px}table{width:100%;border-collapse:collapse;min-width:700px}
+th,td{text-align:left;padding:13px;border-bottom:1px solid #edf0f2}th{background:#f8fafb;font-size:13px;color:#596572}tr:last-child td{border-bottom:0}
+.actions{white-space:nowrap}.actions button{padding:7px 10px;font-size:13px;margin-right:5px}.hint{font-size:13px;color:#66727e;margin-top:8px}
+.hidden{display:none!important}.notice{padding:11px 13px;border-radius:10px;background:#eef5ff;color:#1e40af;margin:10px 0;font-size:14px}
+.error{background:#fff0ef;color:#a32118}.success{background:#edf9f0;color:#176b31}.auth{max-width:520px;margin:35px auto}
+.auth .formauth{display:grid;gap:10px}.muted{font-size:13px;color:#66727e}.topline{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+@media(max-width:700px){.wrap{padding:12px}.form{grid-template-columns:1fr}.search{flex-direction:column}.auth{margin:12px auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="topline"><div><h1>CONSPRO</h1><p>Consulta compartilhada de produtos</p></div><div id="userArea" class="hidden"><span id="userEmail" class="muted"></span> <button class="secondary" id="logout">Sair</button></div></div>
+</header>
+
+<section class="card auth" id="authCard">
+  <h2 id="authTitle">Entrar no CONSPRO</h2>
+  <p id="authIntro">Entre com seu e-mail e senha ou crie uma conta.</p>
+  <div class="formauth" style="margin-top:16px">
+    <input id="email" type="email" placeholder="Seu e-mail" autocomplete="email">
+    <input id="password" type="password" placeholder="Senha (mínimo de 6 caracteres)" autocomplete="current-password">
+    <button class="primary" id="login">Entrar</button>
+    <button class="secondary" id="signup">Criar conta</button>
+  </div>
+  <div id="authMessage" class="notice hidden"></div>
+  <p class="muted" style="margin-top:12px">O cadastro é aberto: qualquer pessoa com o link poderá criar uma conta. Todo usuário cadastrado poderá alterar o catálogo.</p>
+</section>
+
+<main id="app" class="hidden">
+  <section class="card">
+    <h2>Pesquisar produtos</h2>
+    <p>Pesquise por produto, código ou marca.</p>
+    <div class="row search"><input id="search" type="search" placeholder="Digite o produto, código ou marca..." autocomplete="off"><button class="primary" id="doSearch">Pesquisar</button><button class="secondary" id="clearSearch">Limpar</button></div>
+  </section>
+  <section class="card">
+    <h2 id="formTitle">Cadastrar produto</h2>
+    <div class="form">
+      <input id="product" placeholder="Produto">
+      <input id="code" placeholder="Código">
+      <input id="brand" placeholder="Marca">
+      <button class="primary" id="save">Cadastrar</button>
+    </div>
+    <div class="hint">Os cadastros ficam no banco de dados online e são compartilhados com todos os usuários.</div>
+    <div id="appMessage" class="notice hidden"></div>
+  </section>
+  <section class="card">
+    <div class="toolbar">
+      <button class="secondary" id="showAll">Todos os produtos</button>
+      <button class="secondary" id="export">Exportar backup</button>
+      <button class="secondary" id="importButton">Importar backup JSON</button>
+      <input id="importFile" type="file" accept="application/json,.json" class="hidden">
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="table-wrap" id="tableWrap" hidden>
+      <table><thead><tr><th>Produto</th><th>Código</th><th>Marca</th><th>Ações</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </section>
+</main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+// CONFIGURE estes dois valores com os dados do seu projeto Supabase.
+const SUPABASE_URL = "https://ckrqtxegxbyboynlafiu.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_m51wM_4vaHjbXEembz15EQ_3Mhk1GB4";
+let db = null, products = [], editingId = null, viewMode = "hidden", channel = null;
+
+const $ = id => document.getElementById(id);
+function message(id, text, type="notice") { const el=$(id); el.textContent=text; el.className="notice "+type; el.classList.remove("hidden"); }
+function clearMessage(id){ $(id).classList.add("hidden"); }
+function normalize(v){return String(v??"").normalize("NFD").replace(/\p{Diacritic}/gu,"").toLocaleLowerCase("pt-BR").replace(/\s+/g," ").trim();}
+function escapeHtml(v){return String(v).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));}
+function configured(){return !SUPABASE_URL.includes("COLE_AQUI") && !SUPABASE_ANON_KEY.includes("COLE_AQUI");}
+function showAuth(){ $("authCard").classList.remove("hidden"); $("app").classList.add("hidden"); $("userArea").classList.add("hidden"); }
+function showApp(user){ $("authCard").classList.add("hidden"); $("app").classList.remove("hidden"); $("userArea").classList.remove("hidden"); $("userEmail").textContent=user.email||"Conectado"; }
+async function refresh(){
+  const {data,error}=await db.from("products").select("*").order("product",{ascending:true});
+  if(error){message("appMessage","Erro ao carregar produtos: "+error.message,"error");return;}
+  products=data||[]; render();
+}
+function filtered(){const q=normalize($("search").value);if(!q)return [];return products.filter(p=>normalize(p.product).includes(q)||normalize(p.brand).includes(q)||normalize(p.code).includes(q));}
+function render(){
+  const tbody=$("rows"), wrap=$("tableWrap"), stats=$("stats");
+  if(viewMode==="hidden"){wrap.hidden=true;stats.textContent="";tbody.replaceChildren();return;}
+  const list=viewMode==="all"?products:filtered();wrap.hidden=false;
+  stats.textContent=viewMode==="all"?`Todos os produtos — ${products.length} cadastrado(s).`:`${list.length} produto(s) encontrado(s).`;
+  tbody.replaceChildren();
+  if(!list.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=4;td.className="empty";td.textContent="Produto não cadastrado!";tr.appendChild(td);tbody.appendChild(tr);return;}
+  for(const p of list){const tr=document.createElement("tr");tr.innerHTML=`<td>${escapeHtml(p.product)}</td><td>${escapeHtml(p.code)}</td><td>${escapeHtml(p.brand)}</td><td class="actions"><button class="secondary" data-edit="${escapeHtml(p.id)}">Editar</button><button class="danger" data-del="${escapeHtml(p.id)}">Excluir</button></td>`;tbody.appendChild(tr);}
+}
+function resetForm(){["product","code","brand"].forEach(id=>$(id).value="");editingId=null;$("save").textContent="Cadastrar";$("formTitle").textContent="Cadastrar produto";}
+async function saveProduct(){
+  const product=$("product").value.trim(),code=$("code").value.trim(),brand=$("brand").value.trim();
+  if(!product||!code||!brand){message("appMessage","Preencha Produto, Código e Marca.","error");return;}
+  const record={product,code,brand,updated_at:new Date().toISOString()};
+  let result;
+  if(editingId) result=await db.from("products").update(record).eq("id",editingId);
+  else result=await db.from("products").insert(record);
+  if(result.error){message("appMessage","Não foi possível salvar: "+result.error.message,"error");return;}
+  resetForm();clearMessage("appMessage");viewMode="hidden";await refresh();message("appMessage","Produto salvo com sucesso.","success");
+}
+async function startSession(user){
+  showApp(user);await refresh();
+  if(channel) await db.removeChannel(channel);
+  channel=db.channel("products-live").on("postgres_changes",{event:"*",schema:"public",table:"products"},()=>refresh()).subscribe();
+}
+async function init(){
+  if(!configured()){showAuth();message("authMessage","O sistema ainda precisa ser conectado ao Supabase. Preencha SUPABASE_URL e SUPABASE_ANON_KEY no arquivo, conforme o guia incluído.","error");return;}
+  if(!window.supabase){message("authMessage","Não foi possível carregar o serviço de autenticação. Verifique sua conexão.","error");return;}
+  db=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+  const {data:{session}}=await db.auth.getSession();
+  if(session) await startSession(session.user); else showAuth();
+  db.auth.onAuthStateChange(async(_event,session)=>{if(session) await startSession(session.user);else{if(channel){await db.removeChannel(channel);channel=null;}showAuth();}});
+}
+$("login").onclick=async()=>{clearMessage("authMessage");if(!db){message("authMessage","Configure primeiro o Supabase conforme o guia.","error");return;}const {error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)message("authMessage",error.message,"error");};
+$("signup").onclick=async()=>{clearMessage("authMessage");if(!db){message("authMessage","Configure primeiro o Supabase conforme o guia.","error");return;}const {data,error}=await db.auth.signUp({email:$("email").value.trim(),password:$("password").value});if(error)message("authMessage",error.message,"error");else message("authMessage",data.session?"Conta criada! Você já pode entrar.":"Conta criada. Verifique seu e-mail para confirmar o cadastro antes de entrar.","success");};
+$("logout").onclick=async()=>{if(db)await db.auth.signOut();};
+$("save").onclick=saveProduct;
+$("doSearch").onclick=()=>{viewMode="search";render();};
+$("search").addEventListener("keydown",e=>{if(e.key==="Enter")$("doSearch").click();});
+$("clearSearch").onclick=()=>{$("search").value="";viewMode="hidden";render();$("search").focus();};
+$("showAll").onclick=()=>{$("search").value="";viewMode="all";render();};
+$("rows").onclick=async e=>{
+  const edit=e.target.closest("[data-edit]"),del=e.target.closest("[data-del]");
+  if(edit){const p=products.find(x=>x.id===edit.dataset.edit);if(!p)return;$("product").value=p.product;$("code").value=p.code;$("brand").value=p.brand;editingId=p.id;$("save").textContent="Salvar alteração";$("formTitle").textContent="Editar produto";$("product").focus();}
+  if(del){const p=products.find(x=>x.id===del.dataset.del);if(!p||!confirm(`Excluir "${p.product}"?`))return;const {error}=await db.from("products").delete().eq("id",p.id);if(error)message("appMessage","Não foi possível excluir: "+error.message,"error");else{await refresh();message("appMessage","Produto excluído.","success");}}
+};
+$("export").onclick=()=>{const blob=new Blob([JSON.stringify(products,null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="CONSPRO-backup.json";a.click();URL.revokeObjectURL(a.href);};
+$("importButton").onclick=()=>$("importFile").click();
+$("importFile").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{const parsed=JSON.parse(await file.text());if(!Array.isArray(parsed))throw new Error("O arquivo precisa conter uma lista de produtos.");
+    const rows=parsed.map(p=>({product:String(p.product||"").trim(),code:String(p.code||"").trim(),brand:String(p.brand||"").trim()})).filter(p=>p.product&&p.code&&p.brand);
+    if(!rows.length)throw new Error("Nenhum produto válido foi encontrado.");
+    if(!confirm(`Importar ${rows.length} produto(s)? Os produtos serão adicionados ao catálogo compartilhado.`))return;
+    const {error}=await db.from("products").insert(rows);if(error)throw error;await refresh();message("appMessage",`${rows.length} produto(s) importado(s).`,"success");
+  }catch(err){message("appMessage","Falha na importação: "+err.message,"error");}finally{$("importFile").value="";}
+};
+init();
+</script>
+</body></html>
